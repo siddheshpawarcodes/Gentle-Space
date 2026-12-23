@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 const teal = Color(0xFF5B9290); // primary
 const seafoam = Color(0xFFA9CECA); // secondary
@@ -7,23 +8,21 @@ const white = Color(0xFFFFFFFF);
 const sand = Color(0xFFE8D8C3); // accent
 const navy = Color(0xFF263D45);
 
-/// Light text on the scenery, frosted panels on top.
+/// The given palette as a light theme: navy text on mist, white panels, teal for action.
 final appTheme = () {
-  final scheme = ColorScheme.fromSeed(seedColor: teal, brightness: Brightness.dark).copyWith(
-    primary: seafoam,
-    onPrimary: navy,
+  final scheme = ColorScheme.fromSeed(seedColor: teal).copyWith(
+    primary: const Color(0xFF3F7674), // teal, deep enough for text on white
+    onPrimary: white,
     secondary: sand,
     onSecondary: navy,
-    secondaryContainer: teal,
-    onSecondaryContainer: white,
-    tertiary: sand,
-    onTertiary: navy,
-    surface: navy,
-    onSurface: white,
-    onSurfaceVariant: mist,
-    surfaceContainerHigh: navy, // dialogs
-    outline: seafoam,
-    error: const Color(0xFFFFC9B8),
+    secondaryContainer: seafoam,
+    onSecondaryContainer: navy,
+    surface: white,
+    onSurface: navy,
+    onSurfaceVariant: navy,
+    surfaceContainerHigh: white, // dialogs
+    outline: teal,
+    error: const Color(0xFF9B3B2C),
   );
   final pill = RoundedRectangleBorder(borderRadius: BorderRadius.circular(30));
   return ThemeData(
@@ -31,7 +30,8 @@ final appTheme = () {
     scaffoldBackgroundColor: Colors.transparent,
     appBarTheme: const AppBarTheme(
       backgroundColor: Colors.transparent,
-      foregroundColor: white,
+      foregroundColor: navy,
+      systemOverlayStyle: SystemUiOverlayStyle.dark, // dark clock and battery on the light scenery
       scrolledUnderElevation: 0,
       centerTitle: false,
     ),
@@ -47,19 +47,19 @@ final appTheme = () {
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.transparent,
-      indicatorColor: teal,
+      indicatorColor: seafoam,
       height: 68,
-      labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 11.5, color: white)),
-      iconTheme: const WidgetStatePropertyAll(IconThemeData(color: white)),
+      labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12, color: navy)),
+      iconTheme: const WidgetStatePropertyAll(IconThemeData(color: navy)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: navy.withValues(alpha: 0.6),
-      hintStyle: TextStyle(color: mist.withValues(alpha: 0.75)),
+      fillColor: white.withValues(alpha: 0.94),
+      hintStyle: TextStyle(color: navy.withValues(alpha: 0.6)),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(28)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(28),
-        borderSide: BorderSide(color: white.withValues(alpha: 0.25)),
+        borderSide: BorderSide(color: teal.withValues(alpha: 0.3)),
       ),
     ),
   );

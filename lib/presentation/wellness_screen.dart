@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../domain/conversation.dart';
-import '../domain/services.dart';
+import '../domain/session.dart';
 import '../domain/wellbeing.dart';
+import 'app.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/scenery.dart';
@@ -42,14 +43,14 @@ const _meditations = {
 
 /// Mood history, meditation and self-care.
 class WellnessScreen extends StatelessWidget {
-  const WellnessScreen({super.key, required this.profile, required this.voice, required this.breathe});
+  const WellnessScreen({super.key, required this.services, required this.breathe});
 
-  final WellbeingRepository profile;
-  final SpeechSynthesizer voice;
+  final AppServices services;
   final VoidCallback breathe;
 
   @override
   Widget build(BuildContext context) {
+    final profile = services.profile;
     final now = DateTime.now();
     final week = [for (var i = 6; i >= 0; i--) DateTime(now.year, now.month, now.day - i, 12)];
     final done = profile.careOn(now);
@@ -57,6 +58,7 @@ class WellnessScreen extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         MoodPicker(profile),
+        if (profile.sessionsDone > 0) ..._sessions(),
         const SectionTitle('Your last 7 days'),
         GlassCard(
           child: SizedBox(
@@ -77,7 +79,7 @@ class WellnessScreen extends StatelessWidget {
             () => Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) => MeditationScreen(title: m.key, lines: m.value, voice: voice, male: profile.male),
+                builder: (_) => MeditationScreen(title: m.key, lines: m.value, services: services),
               ),
             ),
           ),
@@ -99,14 +101,35 @@ class WellnessScreen extends StatelessWidget {
     );
   }
 
+  List<Widget> _sessions() {
+    final profile = services.profile;
+    final plan = planByFocus(profile.focus);
+    return [
+      const SectionTitle('Things you are trying'),
+      GlassCard(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          children: [
+            for (final s in plan.sessions.take(profile.sessionsDone))
+              ListTile(
+                leading: const Icon(Icons.spa_outlined, color: teal),
+                title: Text('${s.title[0].toUpperCase()}${s.title.substring(1)}'),
+                subtitle: Text('${s.task[0].toUpperCase()}${s.task.substring(1)}.'),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   Widget _practice(IconData icon, String title, VoidCallback onTap) => GlassCard(
     onTap: onTap,
     child: Row(
       children: [
-        Icon(icon, color: seafoam),
+        Icon(icon, color: teal),
         const SizedBox(width: 14),
         Expanded(child: Text(title)),
-        const Icon(Icons.play_circle_fill, size: 32, color: sand),
+        const Icon(Icons.play_circle_fill, size: 32, color: teal),
       ],
     ),
   );
@@ -125,7 +148,7 @@ class WellnessScreen extends StatelessWidget {
             width: 22,
             height: height,
             decoration: BoxDecoration(
-              color: score == null ? white.withValues(alpha: 0.3) : seafoam,
+              color: score == null ? navy.withValues(alpha: 0.12) : teal,
               borderRadius: BorderRadius.circular(8),
             ),
           ),
@@ -139,10 +162,9 @@ class WellnessScreen extends StatelessWidget {
 
 /// Four counts in, hold, out, hold, with spoken cues.
 class BreathingScreen extends StatefulWidget {
-  const BreathingScreen({super.key, required this.voice, required this.male});
+  const BreathingScreen({super.key, required this.services});
 
-  final SpeechSynthesizer voice;
-  final bool male;
+  final AppServices services;
 
   @override
   State<BreathingScreen> createState() => _BreathingScreenState();
@@ -151,22 +173,38 @@ class BreathingScreen extends StatefulWidget {
 class _BreathingScreenState extends State<BreathingScreen> {
   static const _phases = ['Breathe in', 'Hold', 'Breathe out', 'Hold'];
   var _step = 0;
-  late final Timer _timer;
+  Timer? _timer;
+  late final _lifecycle = AppLifecycleListener(onHide: _pause, onShow: _start);
+
+  bool get _male => widget.services.profile.male;
+
+  void _start() {
+    _pause();
+    widget.services.device.keepAwake(true);
+    widget.services.voice.say(_phases[_step % 4], male: _male);
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      setState(() => _step++);
+      widget.services.voice.say(_phases[_step % 4], male: _male);
+    });
+  }
+
+  void _pause() {
+    _timer?.cancel();
+    widget.services.voice.stop();
+    widget.services.device.keepAwake(false);
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.voice.say(_phases[0], male: widget.male);
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
-      setState(() => _step++);
-      widget.voice.say(_phases[_step % 4], male: widget.male);
-    });
+    _lifecycle;
+    _start();
   }
 
   @override
   void dispose() {
-    _timer.cancel();
-    widget.voice.stop();
+    _lifecycle.dispose();
+    _pause();
     super.dispose();
   }
 
@@ -191,11 +229,11 @@ class _BreathingScreenState extends State<BreathingScreen> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: seafoam.withValues(alpha: 0.22),
-                    border: Border.all(color: seafoam.withValues(alpha: 0.8), width: 2),
+                    color: teal.withValues(alpha: 0.18),
+                    border: Border.all(color: teal, width: 2),
                   ),
                   child: LayoutBuilder(
-                    builder: (context, box) => TherapistAvatar(male: widget.male, size: box.biggest.shortestSide),
+                    builder: (context, box) => TherapistAvatar(male: _male, size: box.biggest.shortestSide),
                   ),
                 ),
               ),
@@ -213,18 +251,11 @@ class _BreathingScreenState extends State<BreathingScreen> {
 }
 
 class MeditationScreen extends StatefulWidget {
-  const MeditationScreen({
-    super.key,
-    required this.title,
-    required this.lines,
-    required this.voice,
-    required this.male,
-  });
+  const MeditationScreen({super.key, required this.title, required this.lines, required this.services});
 
   final String title;
   final List<String> lines;
-  final SpeechSynthesizer voice;
-  final bool male;
+  final AppServices services;
 
   @override
   State<MeditationScreen> createState() => _MeditationScreenState();
@@ -235,21 +266,31 @@ class _MeditationScreenState extends State<MeditationScreen> {
   var _finished = false;
   var _speaking = false;
   Timer? _pause;
+  var _run = 0; // bumping it abandons the line being read
+  late final _lifecycle = AppLifecycleListener(onHide: _stop, onShow: _play);
+
+  bool get _male => widget.services.profile.male;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle;
     _play();
   }
 
   Future<void> _play() async {
+    if (_finished) return;
+    _pause?.cancel();
+    final run = ++_run;
+    widget.services.device.keepAwake(true);
     setState(() => _speaking = true);
-    await widget.voice.say(widget.lines[_line], male: widget.male);
-    if (!mounted) return;
+    await widget.services.voice.say(widget.lines[_line], male: _male);
+    if (!mounted || run != _run) return;
     setState(() => _speaking = false);
     _pause = Timer(const Duration(seconds: 8), () {
       if (_line == widget.lines.length - 1) {
         setState(() => _finished = true);
+        widget.services.device.keepAwake(false);
       } else {
         setState(() => _line++);
         _play();
@@ -257,10 +298,17 @@ class _MeditationScreenState extends State<MeditationScreen> {
     });
   }
 
+  void _stop() {
+    _run++;
+    _pause?.cancel();
+    widget.services.voice.stop();
+    widget.services.device.keepAwake(false);
+  }
+
   @override
   void dispose() {
-    _pause?.cancel();
-    widget.voice.stop();
+    _lifecycle.dispose();
+    _stop();
     super.dispose();
   }
 
@@ -272,7 +320,12 @@ class _MeditationScreenState extends State<MeditationScreen> {
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            TherapistAvatar(male: widget.male, size: 240, phase: _speaking ? TalkPhase.speaking : TalkPhase.idle),
+            TherapistAvatar(
+              male: _male,
+              size: 240,
+              phase: _speaking ? TalkPhase.speaking : TalkPhase.idle,
+              words: widget.services.voice.words,
+            ),
             const SizedBox(height: 16),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 900),

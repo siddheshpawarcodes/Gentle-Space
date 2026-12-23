@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../domain/conversation.dart';
 import '../theme.dart';
 
-/// The animated therapist: breathes and blinks, leans in while listening,
+/// The animated companion: breathes and blinks, leans in while listening,
 /// looks up while thinking and moves their mouth while speaking.
 class TherapistAvatar extends StatefulWidget {
   const TherapistAvatar({
@@ -14,20 +15,34 @@ class TherapistAvatar extends StatefulWidget {
     required this.size,
     this.phase = TalkPhase.idle,
     this.animate = true,
+    this.words,
   });
 
   final bool male;
   final double size;
   final TalkPhase phase;
   final bool animate;
+  final Stream<void>? words; // one event per spoken word
 
   @override
   State<TherapistAvatar> createState() => _TherapistAvatarState();
 }
 
-class _TherapistAvatarState extends State<TherapistAvatar> with SingleTickerProviderStateMixin {
+class _TherapistAvatarState extends State<TherapistAvatar> with TickerProviderStateMixin {
   // Every movement repeats a whole number of times in 12 s, so the loop has no seam.
   late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 12));
+  late final _mouth = AnimationController(vsync: this, duration: const Duration(milliseconds: 240));
+  StreamSubscription<void>? _listening;
+  var _heardWords = false; // some voice engines never report words
+
+  @override
+  void initState() {
+    super.initState();
+    _listening = widget.words?.listen((_) {
+      _heardWords = true;
+      if (_clock.isAnimating) _mouth.forward(from: 0);
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -38,6 +53,7 @@ class _TherapistAvatarState extends State<TherapistAvatar> with SingleTickerProv
   @override
   void didUpdateWidget(TherapistAvatar old) {
     super.didUpdateWidget(old);
+    if (widget.phase != TalkPhase.speaking) _heardWords = false;
     _run();
   }
 
@@ -51,20 +67,28 @@ class _TherapistAvatarState extends State<TherapistAvatar> with SingleTickerProv
 
   @override
   void dispose() {
+    _listening?.cancel();
+    _mouth.dispose();
     _clock.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(size: Size.square(widget.size), painter: _TherapistPainter(_clock, widget.male, widget.phase)),
+    child: CustomPaint(
+      size: Size.square(widget.size),
+      painter: _TherapistPainter(_clock, _mouth, widget.male, widget.phase, () => _heardWords),
+    ),
   );
 }
 
 class _TherapistPainter extends CustomPainter {
-  _TherapistPainter(this.clock, this.male, this.phase) : super(repaint: clock);
+  _TherapistPainter(this.clock, this.mouth, this.male, this.phase, this.heardWords)
+    : super(repaint: Listenable.merge([clock, mouth]));
 
   final Animation<double> clock;
+  final Animation<double> mouth;
+  final bool Function() heardWords;
   final bool male;
   final TalkPhase phase;
 
@@ -75,7 +99,12 @@ class _TherapistPainter extends CustomPainter {
     final t = clock.value * 12;
     double wave(double seconds) => sin(2 * pi * t / seconds);
     final breath = wave(4);
-    final talk = phase == TalkPhase.speaking ? (sin(2 * pi * t * 2.75) * sin(2 * pi * t * 1.25 + 1)).abs() : 0.0;
+    // Opens once per word; a steady flutter only if the voice does not report words.
+    final talk = phase != TalkPhase.speaking
+        ? 0.0
+        : heardWords()
+        ? sin(pi * mouth.value)
+        : (sin(2 * pi * t * 2.75) * sin(2 * pi * t * 1.25 + 1)).abs();
 
     // Everything below is drawn on a 200 x 200 board; the portrait circle has radius 76.
     canvas.scale(size.width / 200);
@@ -96,7 +125,7 @@ class _TherapistPainter extends CustomPainter {
     );
     _person(canvas, t, breath, talk, wave);
     canvas.restore();
-    canvas.drawCircle(centre, 76, _stroke(white.withValues(alpha: 0.85), 2.5));
+    canvas.drawCircle(centre, 76, _stroke(teal, 2.5));
   }
 
   Paint _fill(Color color) => Paint()..color = color;
@@ -112,7 +141,7 @@ class _TherapistPainter extends CustomPainter {
       case TalkPhase.listening:
         for (var i = 0; i < 3; i++) {
           final p = (t / 2 + i / 3) % 1;
-          canvas.drawCircle(centre, 76 + 24 * p, _stroke(seafoam.withValues(alpha: 0.9 * (1 - p)), 3));
+          canvas.drawCircle(centre, 76 + 24 * p, _stroke(teal.withValues(alpha: 0.9 * (1 - p)), 3));
         }
       case TalkPhase.thinking:
         for (var i = 0; i < 3; i++) {
@@ -121,15 +150,15 @@ class _TherapistPainter extends CustomPainter {
             2 * pi * (t / 3 + i / 3),
             0.9,
             false,
-            _stroke(sand.withValues(alpha: 0.9), 3),
+            _stroke(teal.withValues(alpha: 0.8), 3),
           );
         }
       case TalkPhase.speaking:
-        canvas.drawCircle(centre, 80 + 8 * talk, _stroke(sand.withValues(alpha: 0.85), 3));
-        canvas.drawCircle(centre, 86 + 13 * talk, _stroke(sand.withValues(alpha: 0.35), 2));
+        canvas.drawCircle(centre, 80 + 8 * talk, _stroke(teal.withValues(alpha: 0.85), 3));
+        canvas.drawCircle(centre, 86 + 13 * talk, _stroke(teal.withValues(alpha: 0.35), 2));
       case TalkPhase.idle:
-        canvas.drawCircle(centre, 84 + 3 * breath, _fill(white.withValues(alpha: 0.10)));
-        canvas.drawCircle(centre, 92 + 6 * breath, _stroke(white.withValues(alpha: 0.16), 1.5));
+        canvas.drawCircle(centre, 84 + 3 * breath, _fill(teal.withValues(alpha: 0.10)));
+        canvas.drawCircle(centre, 92 + 6 * breath, _stroke(teal.withValues(alpha: 0.22), 1.5));
     }
   }
 

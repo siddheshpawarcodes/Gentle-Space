@@ -26,6 +26,7 @@ Future<void> main() async {
         voice: TtsSpeechSynthesizer(),
         recognizer: DeviceSpeechRecognizer(),
         models: const GemmaModelProvider(),
+        device: const PhoneActions(),
       ),
     ),
   );

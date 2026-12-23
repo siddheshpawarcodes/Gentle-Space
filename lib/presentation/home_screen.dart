@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../domain/session.dart';
 import '../domain/wellbeing.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
@@ -22,7 +23,7 @@ const _months = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-/// Daily overview: the two therapists, mood and a suggestion.
+/// Daily overview: the two companions, mood and a suggestion.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.profile, required this.openTab, required this.breathe});
 
@@ -63,7 +64,7 @@ class HomeScreen extends StatelessWidget {
                   for (final male in [true, false])
                     Expanded(
                       child: Tooltip(
-                        message: male ? 'Meet the male therapist' : 'Meet the female therapist',
+                        message: 'Meet ${companionName(male)}',
                         child: InkResponse(
                           onTap: () => _meet(male),
                           child: Column(
@@ -72,6 +73,7 @@ class HomeScreen extends StatelessWidget {
                                 builder: (context, box) =>
                                     TherapistAvatar(male: male, size: box.maxWidth.clamp(0, 170)),
                               ),
+                              Text(companionName(male), style: text.titleMedium),
                               Text(male ? 'Male voice' : 'Female voice'),
                             ],
                           ),
@@ -88,7 +90,7 @@ class HomeScreen extends StatelessWidget {
           tint: sand,
           child: Row(
             children: [
-              const Icon(Icons.wb_sunny_outlined, color: sand),
+              const Icon(Icons.wb_sunny_outlined, color: teal),
               const SizedBox(width: 14),
               Expanded(child: Text(suggestion, style: text.bodyLarge)),
             ],
@@ -109,7 +111,7 @@ class HomeScreen extends StatelessWidget {
     onTap: onTap,
     child: Column(
       children: [
-        Icon(icon, size: 32, color: seafoam),
+        Icon(icon, size: 32, color: teal),
         const SizedBox(height: 8),
         Text(label, textAlign: TextAlign.center, maxLines: 2),
       ],

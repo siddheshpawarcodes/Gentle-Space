@@ -1,6 +1,3 @@
-import 'dart:math';
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -19,27 +16,24 @@ class SceneScaffold extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      const ColoredBox(color: navy),
+      const ColoredBox(color: mist),
       const RepaintBoundary(child: _Slideshow()),
-      // Darkens the artwork so white text stays readable on the bright skies.
+      // Washes the artwork out so dark text reads on every scene.
       DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [navy.withValues(alpha: 0.68), navy.withValues(alpha: 0.38), navy.withValues(alpha: 0.82)],
+            colors: [mist.withValues(alpha: 0.86), mist.withValues(alpha: 0.68), mist.withValues(alpha: 0.90)],
           ),
         ),
       ),
-      const IgnorePointer(child: RepaintBoundary(child: _Motes())),
-      BackdropGroup(
-        child: Scaffold(appBar: appBar, body: body, bottomNavigationBar: bottomBar),
-      ),
+      Scaffold(appBar: appBar, body: body, bottomNavigationBar: bottomBar),
     ],
   );
 }
 
-/// Frosted panel.
+/// A soft white panel. No live blur: re-blurring a moving picture every frame costs battery.
 class GlassCard extends StatelessWidget {
   const GlassCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.onTap, this.tint});
 
@@ -53,28 +47,16 @@ class GlassCard extends StatelessWidget {
     final radius = BorderRadius.circular(26);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter.grouped(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [(tint ?? teal).withValues(alpha: 0.45), navy.withValues(alpha: 0.50)],
-              ),
-              border: Border.all(color: white.withValues(alpha: 0.18)),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                onTap: onTap,
-                child: Padding(padding: padding, child: child),
-              ),
-            ),
-          ),
+      child: Material(
+        color: Color.alphaBlend((tint ?? white).withValues(alpha: 0.55), white).withValues(alpha: 0.9),
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: teal.withValues(alpha: 0.18)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
         ),
       ),
     );
@@ -130,59 +112,4 @@ class _SlideshowState extends State<_Slideshow> with SingleTickerProviderStateMi
       ),
     );
   }
-}
-
-/// Small points of light rising slowly.
-class _Motes extends StatefulWidget {
-  const _Motes();
-
-  @override
-  State<_Motes> createState() => _MotesState();
-}
-
-class _MotesState extends State<_Motes> with SingleTickerProviderStateMixin {
-  late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 60));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _clock.stop();
-    } else if (!_clock.isAnimating) {
-      _clock.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _clock.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(painter: _MotePainter(_clock), size: Size.infinite);
-}
-
-class _MotePainter extends CustomPainter {
-  _MotePainter(this.clock) : super(repaint: clock);
-
-  final Animation<double> clock;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final random = Random(5);
-    final paint = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
-    for (var i = 0; i < 26; i++) {
-      final x = random.nextDouble(), start = random.nextDouble();
-      final radius = 0.8 + random.nextDouble() * 2;
-      // Whole loops per cycle, so nothing jumps when the clock restarts.
-      final y = (start - clock.value * (1 + random.nextInt(2))) % 1;
-      final glow = 0.5 + 0.5 * sin(2 * pi * (clock.value * 8 + start));
-      paint.color = white.withValues(alpha: 0.12 + 0.3 * glow);
-      canvas.drawCircle(Offset(x * size.width, y * size.height), radius, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_MotePainter old) => false;
 }

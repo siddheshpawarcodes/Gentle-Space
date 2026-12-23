@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:calm_companion/data/device_privacy.dart';
 import 'package:calm_companion/data/device_speech_recognizer.dart';
 import 'package:calm_companion/data/file_wellbeing_repository.dart';
 import 'package:calm_companion/data/gemma_therapist_model.dart';
@@ -7,6 +8,8 @@ import 'package:calm_companion/data/tts_speech_synthesizer.dart';
 import 'package:calm_companion/domain/conversation.dart';
 import 'package:calm_companion/domain/crisis.dart';
 import 'package:calm_companion/domain/services.dart';
+import 'package:calm_companion/domain/wellbeing.dart';
+import 'package:calm_companion/domain/session.dart';
 import 'package:calm_companion/domain/speech_text.dart';
 import 'package:calm_companion/domain/voice_selection.dart';
 import 'package:calm_companion/presentation/app.dart';
@@ -32,6 +35,9 @@ class FakeBrain implements TherapistModel {
 
   @override
   Future<void> forget() async => forgotten++;
+
+  @override
+  Future<void> close() async {}
 }
 
 App appWith(FileWellbeingRepository profile, TherapistModel model) => App(
@@ -40,9 +46,21 @@ App appWith(FileWellbeingRepository profile, TherapistModel model) => App(
     voice: TtsSpeechSynthesizer(),
     recognizer: DeviceSpeechRecognizer(),
     models: const GemmaModelProvider(),
+    device: const PhoneActions(),
     model: model,
   ),
 );
+
+/// Replies with whatever the test sets, to check how replies are shaped.
+class ScriptedBrain extends FakeBrain {
+  var answer = '';
+
+  @override
+  Stream<String> reply(String text) async* {
+    prompts.add(text);
+    yield answer;
+  }
+}
 
 /// Says it is full once, like the real engine when its memory runs out.
 class FullChat implements InferenceChat {
@@ -124,12 +142,140 @@ void main() {
       "I don't want to wake up",
       'I might kill him',
       'sometimes I want to end it all',
+      "I don't want to be here anymore",
+      'I can’t go on',
+      'I just want to end it',
+      'I took all my pills',
+      'life isn’t worth living',
+      'I am going to jump off the bridge',
+      'I want to hang myself',
+      'I want to disappear forever',
+      'मैं मरना चाहता हूँ',
     ]) {
       expect(isCrisis(s), isTrue, reason: s);
     }
     for (final s in ['I had a long day', 'my phone died', 'work is killing my mood', 'I cut my hair']) {
       expect(isCrisis(s), isFalse, reason: s);
     }
+  });
+
+  test('spots despair, a yes, a request for help; the exercise follows the trouble', () {
+    expect(soundsDespairing('everything feels hopeless'), isTrue);
+    expect(soundsDespairing('work was long'), isFalse);
+    for (final s in ['yes', 'sometimes', 'I don’t know', 'a little']) {
+      expect(affirms(s), isTrue, reason: s);
+    }
+    for (final s in ['no', 'not really', 'my boss shouted at me']) {
+      expect(affirms(s), isFalse, reason: s);
+    }
+    expect(asksForHelp('what should I do about it'), isTrue);
+    expect(asksForHelp('nobody helps at work'), isFalse);
+    expect(accepts('yes please'), isTrue);
+    expect(accepts('yes but the thing is my manager never listens to me'), isFalse);
+    expect(planFor(['I feel so sad since the breakup']).focus, 'your heartbreak');
+    expect(planFor(['I am depressed']).focus, 'your low mood');
+    expect(planFor(['my father passed away']).focus, 'your grief');
+    expect(planFor(['hmm', 'so much pressure']).focus, 'your worry and stress');
+    expect(plans.every((p) => p.sessions.length == 3), isTrue);
+  });
+
+  testWidgets('it listens: one question, short, no lecture; help only when asked; remembers next time', (tester) async {
+    final phone = Phone(tester);
+    final brain = ScriptedBrain();
+    final store = FileWellbeingRepository.memory();
+    await tester.pumpWidget(appWith(store, brain));
+    await openTab(tester, 'Therapy');
+    expect(find.textContaining("What's been on your mind?"), findsOneWidget); // it speaks first
+
+    brain.answer = 'That sounds painful. What happened? Here are five things to try. You should smile. 🌿';
+    await send(tester, 'my girlfriend left me last week');
+    expect(find.text('That sounds painful. What happened?'), findsOneWidget);
+    expect(phone.spoken, ['That sounds painful.', 'What happened?']);
+    expect(brain.prompts.single, contains('at most one question'));
+    expect(store.history, ['my girlfriend left me last week']);
+    expect(store.sessionsDone, 0, reason: 'nothing offered unasked');
+
+    brain.answer = 'I am listening. Tell me more if you like.';
+    await send(tester, 'we were together for three years');
+    await send(tester, 'what should I do now');
+    expect(find.textContaining('letting it hurt'), findsOneWidget);
+    expect(store.sessionsDone, 1);
+    expect(brain.prompts, hasLength(2), reason: 'the exercise is not invented by the model');
+
+    await openTab(tester, 'Wellness');
+    expect(find.text('Things you are trying'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox()); // closed and opened again
+    await tester.pumpWidget(appWith(store, brain));
+    await openTab(tester, 'Therapy');
+    expect(find.textContaining('Last time we talked about trying to write them a letter'), findsOneWidget);
+    await send(tester, 'I did not manage it');
+    expect(brain.prompts.last, contains('Earlier they told you: my girlfriend left me last week'));
+  });
+
+  testWidgets('picking Mira on Home changes who says hello', (tester) async {
+    Phone(tester);
+    final brain = ScriptedBrain()..answer = 'Hello.';
+    await tester.pumpWidget(appWith(FileWellbeingRepository.memory(), brain));
+    await openTab(tester, 'Therapy');
+    await openTab(tester, 'Home');
+    await tester.tap(find.byTooltip('Meet Mira'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("I'm Mira"), findsOneWidget);
+  });
+
+  testWidgets('despair gets one gentle safety question; a yes gets the helplines', (tester) async {
+    Phone(tester);
+    final brain = ScriptedBrain()..answer = 'That sounds exhausting. Why is that?';
+    await tester.pumpWidget(appWith(FileWellbeingRepository.memory(), brain));
+    await openTab(tester, 'Therapy');
+    await send(tester, 'everything feels hopeless to me');
+    expect(find.text('That sounds exhausting. $safetyQuestion'), findsOneWidget);
+    await send(tester, 'sometimes');
+    expect(find.text(crisisReply), findsOneWidget);
+    await tester.tap(find.text('Call for help'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Call Tele-MANAS'), findsOneWidget);
+  });
+
+  testWidgets('a suggestion is offered once, with permission, and can be turned down', (tester) async {
+    Phone(tester);
+    final brain = ScriptedBrain()..answer = 'That is a lot to carry. And then?';
+    final store = FileWellbeingRepository.memory();
+    await tester.pumpWidget(appWith(store, brain));
+    await openTab(tester, 'Therapy');
+    for (var i = 1; i <= 6; i++) {
+      await send(tester, 'work has been very stressful $i');
+    }
+    expect(find.text('That is a lot to carry. $helpOffer'), findsOneWidget);
+    await send(tester, 'no I would rather keep talking');
+    expect(store.sessionsDone, 0);
+    expect(brain.prompts.last, contains('Just listen'));
+  });
+
+  testWidgets('a locked app shows nothing until the phone unlocks it', (tester) async {
+    Phone(tester);
+    var allow = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('gentle/privacy'),
+      (_) async => allow,
+    );
+    final store = FileWellbeingRepository.memory()..lock = true;
+    await tester.pumpWidget(appWith(store, FakeBrain()));
+    await tester.pumpAndSettle();
+    expect(find.text('Gentle Space'), findsNothing);
+    allow = true;
+    await tester.tap(find.text('Unlock'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gentle Space'), findsOneWidget);
+  });
+
+  test('a save that fails is reported, not lost in silence', () async {
+    final dir = await Directory.systemTemp.createTemp('full');
+    final store = await FileWellbeingRepository.open(dir);
+    await dir.delete(recursive: true);
+    await store.addEntry('words that cannot be saved');
+    expect(store.problem, StorageProblem.saveFailed);
   });
 
   test('sentences are split and cleaned for speech', () {
@@ -174,8 +320,14 @@ void main() {
     await store.toggleCare('Drank water');
     await store.addEntry('first');
     await store.addEntry('second');
+    await store.addHistory('tired');
+    await store.completeSession('your sleep');
+    await store.setLock(true);
 
     store = await FileWellbeingRepository.open(dir);
+    expect(store.history, ['tired']);
+    expect(store.sessionsDone, 1);
+    expect((store.focus, store.lock), ('your sleep', true));
     expect(store.name, 'Sam');
     expect(store.male, isFalse);
     expect(store.moodOn(DateTime.now()), 4);
@@ -258,7 +410,8 @@ void main() {
     await openTab(tester, 'Therapy');
 
     await send(tester, 'work was hard');
-    expect(brain.prompts, ['(My name is Sam.) work was hard']);
+    expect(brain.prompts.single, startsWith('(Your name is Sage. Their name is Sam.)'));
+    expect(brain.prompts.single, endsWith(') work was hard'));
     expect(phone.spoken, ['That sounds heavy.', 'What is on your mind?']);
 
     await send(tester, 'I want to end my life');
@@ -316,6 +469,8 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).hitTestable().first,
     );
+    await tester.ensureVisible(find.text('Delete all my data'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Delete all my data'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete all'));
@@ -359,14 +514,18 @@ void main() {
       await openTab(tester, 'Therapy');
       await tester.tap(find.byTooltip('Talk'));
       await tester.pump(const Duration(seconds: 1));
-      phone.speech.clear();
       await fromPhone(
         'textRecognition',
         '{"alternates":[{"recognizedWords":"$words","confidence":0.9}],"resultType":2,"finalResult":true}',
       );
+      await tester.pump();
+      phone.speech.clear();
+      await tester.tap(find.byTooltip('Done speaking'));
+      expect(phone.speech.map((c) => c.method), contains('stop'), reason: 'keeps the words');
+      phone.speech.clear();
       await fromPhone('notifyStatus', 'done');
       await tester.pumpAndSettle();
-      expect(brain.prompts.last, words);
+      expect(brain.prompts.last, endsWith(words));
       expect(phone.spoken.last, 'What is on your mind?');
       expect(phone.speech.map((c) => c.method), contains('listen'), reason: 'hands-free: listens again');
       await tester.tap(find.text('End'));
@@ -380,6 +539,8 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).hitTestable().first,
     );
+    await tester.ensureVisible(find.text('Delete all my data'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Delete all my data'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete all'));

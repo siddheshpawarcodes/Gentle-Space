@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/crisis.dart';
+import '../../domain/services.dart';
+import '../../domain/session.dart';
 import '../../domain/wellbeing.dart';
 import '../theme.dart';
 import 'scenery.dart';
@@ -16,7 +18,39 @@ Future<void> showInfo(BuildContext context, String title, String body) => showDi
   ),
 );
 
-Future<void> showCrisisHelp(BuildContext context) => showInfo(context, 'Need help now?', crisisReply);
+const _helplines = [
+  ('Emergency, 112', '112'),
+  ('Tele-MANAS (India), 14416', '14416'),
+  ('988 (US and Canada)', '988'),
+  ('Samaritans (UK, Ireland), 116 123', '116123'),
+];
+
+/// The words of the crisis reply, with a button that dials each number.
+Future<void> showCrisisHelp(BuildContext context, DeviceActions device) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Need help now?'),
+    content: SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SelectableText(crisisReply),
+          const SizedBox(height: 12),
+          for (final (name, number) in _helplines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: OutlinedButton.icon(
+                onPressed: () => device.dial(number),
+                icon: const Icon(Icons.call),
+                label: Text('Call $name'),
+              ),
+            ),
+        ],
+      ),
+    ),
+    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+  ),
+);
 
 void showVoiceTip(BuildContext context) => showInfo(
   context,
@@ -55,7 +89,7 @@ class SectionTitle extends StatelessWidget {
   );
 }
 
-/// Choose the male or female therapist, shown with their faces.
+/// Choose Sage or Mira, shown with their faces.
 class TherapistPicker extends StatelessWidget {
   const TherapistPicker({super.key, required this.male, required this.onChanged});
 
@@ -79,16 +113,16 @@ class TherapistPicker extends StatelessWidget {
                 duration: const Duration(milliseconds: 300),
                 padding: const EdgeInsets.fromLTRB(4, 4, 16, 4),
                 decoration: BoxDecoration(
-                  color: option == male ? teal : navy.withValues(alpha: 0.55),
+                  color: option == male ? teal : white.withValues(alpha: 0.94),
                   borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: white.withValues(alpha: option == male ? 0.6 : 0.2)),
+                  border: Border.all(color: teal.withValues(alpha: option == male ? 1 : 0.25)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TherapistAvatar(male: option, size: 40, animate: false),
                     const SizedBox(width: 8),
-                    Text(option ? 'Male' : 'Female'),
+                    Text(companionName(option), style: TextStyle(color: option == male ? white : navy)),
                   ],
                 ),
               ),
@@ -133,10 +167,7 @@ class MoodPicker extends StatelessWidget {
                     tooltip: moodLabels[i],
                     iconSize: 32,
                     isSelected: today == i + 1,
-                    style: IconButton.styleFrom(
-                      foregroundColor: today == i + 1 ? navy : white,
-                      backgroundColor: today == i + 1 ? sand : null,
-                    ),
+                    style: IconButton.styleFrom(foregroundColor: navy, backgroundColor: today == i + 1 ? sand : null),
                     icon: Icon(_moodIcons[i]),
                     onPressed: () => profile.setMood(i + 1),
                   ),

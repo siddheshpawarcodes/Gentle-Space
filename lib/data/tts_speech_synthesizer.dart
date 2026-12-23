@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
@@ -7,7 +9,16 @@ import '../domain/voice_selection.dart';
 
 /// Reads text aloud with a voice that works without the internet.
 class TtsSpeechSynthesizer implements SpeechSynthesizer {
+  TtsSpeechSynthesizer() {
+    _tts.setProgressHandler((text, start, end, word) => _words.add(null));
+  }
+
   final _tts = FlutterTts();
+  final _words = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get words => _words.stream;
+
   bool? _male;
   Future<bool>? _ready;
 

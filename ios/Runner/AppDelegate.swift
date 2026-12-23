@@ -1,4 +1,5 @@
 import Flutter
+import LocalAuthentication
 import UIKit
 
 @main
@@ -33,6 +34,31 @@ import UIKit
           result(nil)
         } catch {
           result(FlutterError(code: "backup", message: error.localizedDescription, details: nil))
+        }
+      case "keepAwake":
+        UIApplication.shared.isIdleTimerDisabled = call.arguments as? Bool ?? false
+        result(nil)
+      case "dial":
+        guard let number = call.arguments as? String, let url = URL(string: "tel:\(number)") else {
+          result(nil)
+          return
+        }
+        UIApplication.shared.open(url) { _ in result(nil) }
+      case "share":
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        if let root = window?.rootViewController, let text = call.arguments as? String {
+          let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+          sheet.popoverPresentationController?.sourceView = root.view  // iPad needs an anchor
+          sheet.popoverPresentationController?.sourceRect = CGRect(
+            x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
+          root.present(sheet, animated: true)
+        }
+        result(nil)
+      case "canLock":
+        result(LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil))
+      case "unlock":
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Gentle Space") { ok, _ in
+          DispatchQueue.main.async { result(ok) }
         }
       default:
         result(FlutterMethodNotImplemented)

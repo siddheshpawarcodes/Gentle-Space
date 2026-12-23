@@ -51,5 +51,8 @@ class DeviceSpeechRecognizer implements SpeechRecognizer {
   }
 
   @override
+  Future<void> finish() => _stt.stop();
+
+  @override
   Future<void> cancel() => _stt.cancel();
 }

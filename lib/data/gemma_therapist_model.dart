@@ -11,7 +11,9 @@ import '../domain/services.dart';
 /// Gemma 4 E2B (Apache 2.0, free, no account) running on the phone.
 class GemmaTherapistModel implements TherapistModel {
   @visibleForTesting
-  GemmaTherapistModel(this._chat);
+  GemmaTherapistModel(this._chat, [this._engine]);
+
+  final InferenceModel? _engine;
 
   final InferenceChat _chat;
   final _recent = <Message>[];
@@ -20,6 +22,8 @@ class GemmaTherapistModel implements TherapistModel {
   static final _model = LiteRtLmModels.gemma4E2bIt.generic;
 
   static Future<bool> isDownloaded() => FlutterEdgeAi.isModelInstalled(_model.file.installFilename);
+
+  static Future<void> remove() => FlutterEdgeAi.uninstallModel(_model.file.installFilename);
 
   /// Downloads on first use (skipped afterwards), then loads into memory.
   static Future<GemmaTherapistModel> load(void Function(int percent) onProgress) async {
@@ -34,7 +38,7 @@ class GemmaTherapistModel implements TherapistModel {
       topK: 40,
       maxOutputTokens: 300,
     );
-    return GemmaTherapistModel(chat);
+    return GemmaTherapistModel(chat, model);
   }
 
   @override
@@ -90,6 +94,12 @@ class GemmaTherapistModel implements TherapistModel {
   }
 
   @override
+  Future<void> close() async {
+    await stop();
+    await _engine?.close();
+  }
+
+  @override
   Future<void> stop() async {
     // Stopping an idle model could cancel the next reply instead.
     if (_running != null) await _chat.stopGeneration();
@@ -104,4 +114,7 @@ class GemmaModelProvider implements ModelProvider {
 
   @override
   Future<TherapistModel> load(void Function(int percent) onProgress) => GemmaTherapistModel.load(onProgress);
+
+  @override
+  Future<void> remove() => GemmaTherapistModel.remove();
 }

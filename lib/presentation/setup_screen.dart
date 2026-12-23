@@ -36,7 +36,7 @@ class _SetupScreenState extends State<SetupScreen> {
         if (!mounted) return;
         setState(() {
           _busy = false;
-          _error = '$e';
+          _error = _explain(e);
         });
       },
     );
@@ -56,9 +56,22 @@ class _SetupScreenState extends State<SetupScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = '$e';
+        _error = _explain(e);
       });
     }
+  }
+
+  /// What to do about it, instead of the engine's own error text.
+  String _explain(Object error) {
+    final text = '$error'.toLowerCase();
+    if (text.contains('space') || text.contains('enospc')) {
+      return 'There is not enough free space. Clear about 4 GB, then try again.';
+    }
+    if (text.contains('network') || text.contains('socket') || text.contains('connect') || text.contains('download')) {
+      return 'The download did not finish. Stay on Wi‑Fi with the app open, then try again.';
+    }
+    return 'Setup did not finish. Close other apps to free memory, check you have about 4 GB of space, '
+        'then try again.';
   }
 
   @override
@@ -73,12 +86,12 @@ class _SetupScreenState extends State<SetupScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [TherapistAvatar(male: true, size: 140), TherapistAvatar(male: false, size: 140)],
             ),
-            Text('Meet Sage', style: Theme.of(context).textTheme.headlineMedium),
+            Text('Meet Sage and Mira', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 8),
             GlassCard(
               child: const Text(
-                'Your own AI therapy companion, running on your phone. It is free and your words are not sent '
-                'anywhere or saved.\n\nIt is an AI, not a licensed therapist, and it can be wrong. In an emergency, '
+                'Your own AI companion, someone to talk to, running on your phone. It is free and nothing you say leaves '
+                'your phone.\n\nIt is an AI, not a licensed therapist, and it can be wrong. In an emergency, '
                 'call your local emergency number.\n\nThe first setup downloads about 2.6 GB. Use Wi‑Fi and '
                 'keep the app open. After that it works offline.',
                 textAlign: TextAlign.center,

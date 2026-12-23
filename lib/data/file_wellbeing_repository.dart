@@ -24,6 +24,16 @@ class FileWellbeingRepository implements WellbeingRepository {
   final care = <String, Set<String>>{}; // day -> habits done
   @override
   final journal = <JournalEntry>[]; // newest first
+  @override
+  final history = <String>[];
+  @override
+  var focus = '';
+  @override
+  var sessionsDone = 0;
+  @override
+  var lock = false;
+  @override
+  StorageProblem? problem;
   Future<void> _writing = Future.value();
 
   static Future<FileWellbeingRepository> open(Directory dir) async {
@@ -36,7 +46,7 @@ class FileWellbeingRepository implements WellbeingRepository {
       } catch (_) {
         // Keep the unreadable file for recovery instead of overwriting it.
         await file.rename('${file.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}');
-        return FileWellbeingRepository._(file);
+        return FileWellbeingRepository._(file)..problem = StorageProblem.unreadable;
       }
     }
     return store;
@@ -47,6 +57,10 @@ class FileWellbeingRepository implements WellbeingRepository {
     male = json['male'] as bool? ?? true;
     moods.addAll((json['moods'] as Map? ?? {}).cast<String, int>());
     (json['care'] as Map? ?? {}).forEach((day, done) => care['$day'] = {...(done as List).cast<String>()});
+    history.addAll((json['history'] as List? ?? []).cast<String>());
+    sessionsDone = json['sessions'] as int? ?? 0;
+    focus = json['focus'] as String? ?? '';
+    lock = json['lock'] as bool? ?? false;
     for (final e in json['journal'] as List? ?? []) {
       journal.add(JournalEntry(e['text'] as String, DateTime.parse(e['at'] as String)));
     }
@@ -55,6 +69,10 @@ class FileWellbeingRepository implements WellbeingRepository {
   Map<String, dynamic> _toJson() => {
     'name': name,
     'male': male,
+    'history': history,
+    'sessions': sessionsDone,
+    'focus': focus,
+    'lock': lock,
     'moods': moods,
     'care': {for (final e in care.entries) e.key: e.value.toList()},
     'journal': [
@@ -68,10 +86,19 @@ class FileWellbeingRepository implements WellbeingRepository {
     if (file == null) return Future.value();
     final data = jsonEncode(_toJson());
     // One write at a time, via a temp file so a crash cannot leave half a journal.
-    return _writing = _writing.catchError((Object _) {}).then((_) async {
-      final tmp = File('${file.path}.tmp');
-      await tmp.writeAsString(data, flush: true);
-      await tmp.rename(file.path);
+    return _writing = _writing.then((_) async {
+      try {
+        final tmp = File('${file.path}.tmp');
+        await tmp.writeAsString(data, flush: true);
+        await tmp.rename(file.path);
+        if (problem == StorageProblem.saveFailed) {
+          problem = null;
+          _changes.add(null);
+        }
+      } catch (_) {
+        problem = StorageProblem.saveFailed; // shown to the person, who would otherwise lose their words
+        _changes.add(null);
+      }
     });
   }
 
@@ -84,6 +111,34 @@ class FileWellbeingRepository implements WellbeingRepository {
   @override
   Future<void> setMale(bool value) {
     male = value;
+    return _save();
+  }
+
+  @override
+  Future<void> addHistory(String line) {
+    history.add(line);
+    if (history.length > 10) history.removeAt(0);
+    return _save();
+  }
+
+  @override
+  Future<void> completeSession(String next) {
+    sessionsDone = next == focus ? sessionsDone + 1 : 1;
+    focus = next;
+    return _save();
+  }
+
+  @override
+  Future<void> setLock(bool value) {
+    lock = value;
+    return _save();
+  }
+
+  @override
+  Future<void> clearCase() {
+    history.clear();
+    focus = '';
+    sessionsDone = 0;
     return _save();
   }
 
@@ -126,16 +181,21 @@ class FileWellbeingRepository implements WellbeingRepository {
     return _save();
   }
 
-  @override
   /// Deletes every saved file, including recovery copies.
+  @override
   Future<void> erase() async {
     name = '';
     male = true;
     moods.clear();
     care.clear();
     journal.clear();
+    history.clear();
+    focus = '';
+    sessionsDone = 0;
+    lock = false;
+    problem = null;
     _changes.add(null);
-    await _writing.catchError((Object _) {});
+    await _writing;
     final dir = _file?.parent;
     if (dir == null || !await dir.exists()) return;
     await for (final f in dir.list()) {

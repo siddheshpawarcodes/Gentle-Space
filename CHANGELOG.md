@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.0 (2026-12-23)
+
+### Changed
+- The conversation listens first: one question at a time, no advice unless asked, and it can simply listen.
+- The companion speaks first and welcomes you back.
+- Light theme in the teal palette. Companions are now Sage and Mira, and their mouths move with each word.
+- "AI companion" wording instead of "therapist".
+
+### Added
+- A safety question when things sound very heavy, and a wider crisis check (including some Hindi).
+- Tap-to-call helpline buttons, optional app lock, journal copy, and removing the AI model.
+- Short exercises by topic, offered only when you want them.
+- A "Done speaking" tap, so words are not lost.
+
+### Fixed
+- The screen stays on during conversation, breathing and meditation, which pause when you leave.
+- Save and setup errors are shown in plain words.
+- The AI loads only when you first open Therapy. Background effects use less power.
+
 ## 1.0.0 (2026-12-23)
 
 First version.

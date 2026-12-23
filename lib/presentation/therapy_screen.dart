@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../domain/conversation.dart';
+import '../domain/crisis.dart';
+import '../domain/session.dart';
 import '../domain/services.dart';
 import 'app.dart';
 import 'theme.dart';
@@ -20,15 +22,20 @@ class TherapyScreen extends StatefulWidget {
 }
 
 class _TherapyScreenState extends State<TherapyScreen> {
-  late final _talk = Conversation(
+  late final Conversation _talk = Conversation(
     model: widget.model,
     recognizer: widget.services.recognizer,
     voice: widget.services.voice,
     profile: widget.services.profile,
     onChange: () {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      // A conversation by voice has no touches, so the screen would otherwise switch off.
+      final busy = _talk.phase != TalkPhase.idle;
+      if (busy != _awake) widget.services.device.keepAwake(_awake = busy);
+      setState(() {});
     },
   );
+  var _awake = false;
   final _input = TextEditingController();
   late final _lifecycle = AppLifecycleListener(onHide: () => _talk.halt()); // never keep the mic open unseen
 
@@ -42,11 +49,13 @@ class _TherapyScreenState extends State<TherapyScreen> {
   void didUpdateWidget(TherapyScreen old) {
     super.didUpdateWidget(old);
     if (old.active && !widget.active) _talk.halt();
+    if (widget.active) _talk.refreshOpening();
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    if (_awake) widget.services.device.keepAwake(false);
     _talk.dispose();
     _input.dispose();
     super.dispose();
@@ -78,11 +87,11 @@ class _TherapyScreenState extends State<TherapyScreen> {
     final phase = _talk.phase;
     final action = switch (phase) {
       TalkPhase.idle => 'Talk',
-      TalkPhase.listening => 'Stop',
+      TalkPhase.listening => 'Done speaking',
       _ => 'Interrupt',
     };
     final label = switch (phase) {
-      TalkPhase.idle => 'Tap your therapist and just talk',
+      TalkPhase.idle => 'Tap ${companionName(male)} and just talk',
       TalkPhase.listening => _talk.heard.isEmpty ? 'I am listening…' : _talk.heard,
       TalkPhase.thinking => 'Taking a moment…',
       TalkPhase.speaking => 'Tap to interrupt and speak',
@@ -90,7 +99,7 @@ class _TherapyScreenState extends State<TherapyScreen> {
     return LayoutBuilder(
       builder: (context, box) {
         final compact = box.maxHeight < 420; // keyboard open on a small phone
-        final stage = (box.maxHeight * (_talk.messages.isEmpty ? 0.44 : 0.34)).clamp(120.0, 330.0);
+        final stage = (box.maxHeight * (_talk.messages.length < 2 ? 0.4 : 0.32)).clamp(120.0, 330.0);
         final notice = _notice;
         return Column(
           children: [
@@ -108,10 +117,14 @@ class _TherapyScreenState extends State<TherapyScreen> {
                         child: Semantics(
                           button: true,
                           child: GestureDetector(
-                            onTap: () => phase == TalkPhase.listening ? _talk.halt() : _talk.talk(),
+                            onTap: () => phase == TalkPhase.listening ? _talk.finish() : _talk.talk(),
                             child: LayoutBuilder(
-                              builder: (context, area) =>
-                                  TherapistAvatar(male: male, phase: phase, size: area.biggest.shortestSide),
+                              builder: (context, area) => TherapistAvatar(
+                                male: male,
+                                phase: phase,
+                                size: area.biggest.shortestSide,
+                                words: widget.services.voice.words,
+                              ),
                             ),
                           ),
                         ),
@@ -132,19 +145,12 @@ class _TherapyScreenState extends State<TherapyScreen> {
               ),
             ],
             Expanded(
-              child: _talk.messages.isEmpty
-                  ? const Center(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.symmetric(horizontal: 32),
-                        child: Text("Hi, I'm Sage. How are you feeling today?", textAlign: TextAlign.center),
-                      ),
-                    )
-                  : ListView.builder(
-                      reverse: true,
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _talk.messages.length,
-                      itemBuilder: (context, i) => _bubble(_talk.messages[_talk.messages.length - 1 - i]),
-                    ),
+              child: ListView.builder(
+                reverse: true,
+                padding: const EdgeInsets.all(16),
+                itemCount: _talk.messages.length,
+                itemBuilder: (context, i) => _bubble(_talk.messages[_talk.messages.length - 1 - i]),
+              ),
             ),
             if (notice != null && !compact)
               ConstrainedBox(
@@ -184,11 +190,21 @@ class _TherapyScreenState extends State<TherapyScreen> {
       padding: const EdgeInsets.all(12),
       constraints: const BoxConstraints(maxWidth: 320),
       decoration: BoxDecoration(
-        color: line.mine ? teal : navy.withValues(alpha: 0.78),
+        color: line.mine ? teal : white.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: white.withValues(alpha: 0.16)),
+        border: Border.all(color: teal.withValues(alpha: 0.2)),
       ),
-      child: Text(line.text.isEmpty ? '…' : line.text),
+      child: line.text == crisisReply
+          ? Column(
+              children: [
+                const Text(crisisReply),
+                TextButton(
+                  onPressed: () => showCrisisHelp(context, widget.services.device),
+                  child: const Text('Call for help'),
+                ),
+              ],
+            )
+          : Text(line.text.isEmpty ? '…' : line.text, style: TextStyle(color: line.mine ? white : navy)),
     ),
   );
 }
